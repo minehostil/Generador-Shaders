@@ -254,6 +254,14 @@ small{color:var(--muted)}
 <label class="check" id="thirdCheck"><input id="useThird" type="checkbox"> Usar tercer color (Color 3)</label>
 </div>
 
+<div class="field" id="marbleFields" style="display:none">
+<label>Colores del efecto líquido (1 a 5)</label>
+<div id="marbleColors" style="display:flex;flex-wrap:wrap;gap:10px"></div>
+<label style="margin-top:10px">Tamaño de las formas</label>
+<div class="range-line"><input id="mzoom" type="range" min="0.4" max="2.5" step="0.1" value="1"><span id="mzoomValue" class="value">1.0</span></div>
+<small>La velocidad se ajusta con "Parámetro / velocidad".</small>
+</div>
+
 <!-- TRIGGER DE DIRECCIÓN CON MODO POPUP SMOOTH -->
 <div class="field" id="directionField" style="display:none">
 <label>Dirección del Gradiente (Direction)</label>
@@ -353,6 +361,15 @@ small{color:var(--muted)}
         </div>
       </div>
       <div>
+        <div class="effect-group-label">Líquidos</div>
+        <div class="effect-options-grid">
+          <div class="effect-item" data-value="marble1" data-label="Térmico">Térmico</div>
+          <div class="effect-item" data-value="marble2" data-label="Metal líquido">Metal líquido</div>
+          <div class="effect-item" data-value="marble3" data-label="Azul con grano">Azul con grano</div>
+          <div class="effect-item" data-value="marble4" data-label="Ondas cálidas">Ondas cálidas</div>
+        </div>
+      </div>
+      <div>
         <div class="effect-group-label">Combinaciones</div>
         <div class="effect-options-grid">
           <div class="effect-item" data-value="wavy_rainbow" data-label="Wavy + Rainbow">Wavy + Rainbow</div>
@@ -421,6 +438,48 @@ small{color:var(--muted)}
   </div>
 </div>
 
+<script id="marbleFs" type="x-shader/x-fragment">#version 100
+precision highp float;
+uniform float time, style, zoom;
+uniform vec3 c1, c2, c3, c4, c5;
+// Efectos líquidos (fragment). style: 1=térmico 2=metal 3=azul con grano 4=ondas cálidas
+float marbleHash(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
+float marbleNoise(vec2 p) {
+    vec2 i = floor(p), f = fract(p);
+    f = f * f * (3.0 - 2.0 * f);
+    return mix(mix(marbleHash(i), marbleHash(i + vec2(1.0, 0.0)), f.x),
+               mix(marbleHash(i + vec2(0.0, 1.0)), marbleHash(i + vec2(1.0, 1.0)), f.x), f.y);
+}
+float marbleFbm(vec2 p) { return 0.6 * marbleNoise(p) + 0.3 * marbleNoise(p * 2.0) + 0.1 * marbleNoise(p * 4.0); }
+
+vec3 marbleColor(vec2 frag, float time, float style, float zoom,
+                 vec3 c1, vec3 c2, vec3 c3, vec3 c4, vec3 c5) {
+    // x=bandas y=deformación z=grano w=dureza del borde
+    vec4 s = style < 1.5 ? vec4(1.3, 2.5, 0.0, 0.3)
+           : style < 2.5 ? vec4(3.0, 3.0, 0.05, 0.9)
+           : style < 3.5 ? vec4(1.2, 2.2, 0.22, 0.4)
+           : vec4(1.5, 2.0, 0.2, 0.0);
+    vec2 p = frag / (40.0 * max(zoom, 0.1));
+    vec2 q = vec2(marbleFbm(p + vec2(time * 0.15, 0.0)),
+                  marbleFbm(p + vec2(5.2, 1.3) - vec2(0.0, time * 0.12)));
+    float v = marbleFbm(p + s.y * q + vec2(time * 0.05));
+    float k = fract(v * s.x) * 5.0;
+    float f = fract(k);
+    f = mix(f, smoothstep(0.4, 0.6, f), s.w);
+    int i = int(k);
+    vec3 a = c1, b = c2;
+    if (i == 1) { a = c2; b = c3; }
+    else if (i == 2) { a = c3; b = c4; }
+    else if (i == 3) { a = c4; b = c5; }
+    else if (i >= 4) { a = c5; b = c1; }
+    return mix(a, b, f) + (marbleHash(frag) - 0.5) * s.z;
+}
+
+void main(){
+  // 90 px de alto aquí equivalen a unos 40 px en el juego
+  gl_FragColor=vec4(marbleColor(gl_FragCoord.xy*0.45, time, style, zoom, c1,c2,c3,c4,c5),1.0);
+}
+</script>
 <script>
 const $=id=>document.getElementById(id);
 const clamp=(n,a,b)=>Math.max(a,Math.min(b,n));
@@ -622,7 +681,9 @@ $("modalSaveBtn").onclick = () => {
   if (!rgb) return;
   const hex = hexFromRgb(...rgb);
 
-  if (activeColorTarget === 'main') {
+  if (activeColorTarget.startsWith('marble')) {
+    MARBLE[currentEffect][Number(activeColorTarget.slice(6))] = hex;
+  } else if (activeColorTarget === 'main') {
     $("mainColorPreview").style.background = hex;
     $("mainHexText").textContent = hex;
     ["r","g","b"].forEach((id,i)=>$(id).value=rgb[i]);
@@ -713,6 +774,47 @@ function drawGradient(parent, text, cols, dir, speed){
  frame(performance.now());
 }
 
+const MARBLE={marble1:["#0a0a50","#3a10a8","#8a10a8","#e81030","#e8e040"],
+ marble2:["#1d2428","#1d2428","#9a70e0","#d860d0","#6878c0"],
+ marble3:["#26282e","#2a8a98","#30b8c8","#2b3fa8","#2a5ab0"],
+ marble4:["#3030b0","#8a5a80","#c0a030","#18182a","#982838"]};
+const marbleTriggers=[0,1,2,3,4].map(i=>{const d=document.createElement("div");d.className="color-picker-trigger";
+ d.innerHTML='<div class="color-preview-box"></div><span class="color-hex-text"></span>';
+ d.onclick=()=>openModal("marble"+i,MARBLE[currentEffect][i].toUpperCase());$("marbleColors").appendChild(d);return d});
+let marbleGL;
+function initMarbleGL(){
+ const c=document.createElement("canvas");c.width=480;c.height=90;
+ const gl=c.getContext("webgl",{preserveDrawingBuffer:true});
+ if(!gl)return null;
+ const sh=(t,src)=>{const o=gl.createShader(t);gl.shaderSource(o,src);gl.compileShader(o);return o};
+ const pr=gl.createProgram();
+ gl.attachShader(pr,sh(gl.VERTEX_SHADER,"attribute vec2 p;void main(){gl_Position=vec4(p,0.0,1.0);}"));
+ gl.attachShader(pr,sh(gl.FRAGMENT_SHADER,$("marbleFs").textContent));
+ gl.linkProgram(pr);if(!gl.getProgramParameter(pr,gl.LINK_STATUS))return null;
+ gl.useProgram(pr);gl.bindBuffer(gl.ARRAY_BUFFER,gl.createBuffer());
+ gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-1,-1,3,-1,-1,3]),gl.STATIC_DRAW);
+ const l=gl.getAttribLocation(pr,"p");gl.enableVertexAttribArray(l);gl.vertexAttribPointer(l,2,gl.FLOAT,false,0,0);
+ return {c,gl,u:n=>gl.getUniformLocation(pr,n)};
+}
+function drawMarble(parent,text,cols,style){
+ const cv=document.createElement("canvas");cv.width=480;cv.height=90;cv.style.maxWidth="100%";parent.appendChild(cv);
+ if(marbleGL===undefined)marbleGL=initMarbleGL();
+ const x=cv.getContext("2d");
+ if(!marbleGL||!x){parent.append("Vista previa no disponible (sin WebGL)");return}
+ const {c,gl,u}=marbleGL;
+ const frame=now=>{
+   gl.uniform1f(u("time"),now/1000*Number($("param").value));
+   gl.uniform1f(u("style"),style);gl.uniform1f(u("zoom"),Number($("mzoom").value));
+   cols.forEach((h,i)=>gl.uniform3fv(u("c"+(i+1)),rgbFromHex(h).map(v=>v/255)));
+   gl.drawArrays(gl.TRIANGLES,0,3);
+   x.globalCompositeOperation="source-over";x.clearRect(0,0,480,90);
+   x.font="bold 58px monospace";x.textAlign="center";x.textBaseline="middle";x.fillStyle="#fff";x.fillText(text,240,45,470);
+   x.globalCompositeOperation="source-in";x.drawImage(c,0,0);
+   gradFrame=requestAnimationFrame(frame);
+ };
+ frame(performance.now());
+}
+
 function update(){
  const effect = currentEffect;
  const visual = $("visualHexText").textContent;
@@ -728,7 +830,7 @@ function update(){
  const isDyn = effect === "dynamic_gradient";
  $("thirdCheck").style.display = isDyn ? "" : "none";
  $("grad3Trigger").style.display = isDyn && $("useThird").checked ? "" : "none";
- $("random").style.display = isGrad ? "" : "none";
+ $("random").style.display = isGrad || MARBLE[effect] ? "" : "none";
 
  const text = $("sampleText").value || "Hola MineHostil";
  const preview = $("preview");
@@ -739,7 +841,16 @@ function update(){
  const dirVal = currentDirection;
 
  cancelAnimationFrame(gradFrame);
- if (effect === "dynamic_gradient" || effect === "gradient") {
+ const marble = MARBLE[effect];
+ $("marbleFields").style.display = marble ? "block" : "none";
+ if (marble) marbleTriggers.forEach((d,i)=>{
+   d.firstChild.style.background=marble[i];
+   d.lastChild.textContent=marble[i].toUpperCase();
+ });
+ $("mzoomValue").textContent = Number($("mzoom").value).toFixed(1);
+ if (marble) {
+   drawMarble(preview, text, marble, Number(effect.slice(6)));
+ } else if (effect === "dynamic_gradient" || effect === "gradient") {
    const dyn = effect === "dynamic_gradient";
    const cols = [c1Hex, c2Hex];
    if (dyn && $("useThird").checked) cols.push($("grad3HexText").textContent);
@@ -804,6 +915,8 @@ function update(){
    body=`    ${fn}(${cols}, ${shaderDir(dirVal).toFixed(1)}, ${speed.toFixed(1)});`;
  }
 
+ if (marble) body=`    apply_marble(${marble.map(h=>`rgb(${rgbFromHex(h).join(", ")})`).join(", ")}, ${effect.slice(6)}.0, ${p.toFixed(1)}, ${Number($("mzoom").value).toFixed(1)});`;
+
  const label = $("selectedEffectLabel").textContent;
  $("output").textContent=`// ${label}: (${ $("mainHexText").textContent.toUpperCase() })\n${macro}(${id}) {\n${body}\n}`;
 }
@@ -819,9 +932,13 @@ function gradRgb(n){return rgbFromHex($("grad"+n+"HexText").textContent).join(",
   update();
 }));
 
-["param","duration","shadow","sampleText","useThird"].forEach(id=>$(id).addEventListener("input",update));
+["param","duration","shadow","sampleText","useThird","mzoom"].forEach(id=>$(id).addEventListener("input",update));
 
 $("random").onclick=()=>{
+  if(MARBLE[currentEffect]){
+    MARBLE[currentEffect]=MARBLE[currentEffect].map(()=>hexFromRgb(Math.floor(Math.random()*256),Math.floor(Math.random()*256),Math.floor(Math.random()*256)).toLowerCase());
+    update();return;
+  }
   [1,2,3].forEach(n=>{
     const h=hexFromRgb(Math.floor(Math.random()*256),Math.floor(Math.random()*256),Math.floor(Math.random()*256));
     $("grad"+n+"HexText").textContent=h;
