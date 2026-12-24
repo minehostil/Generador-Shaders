@@ -158,14 +158,6 @@ button:hover{filter:brightness(1.08)}
 .save-btn { background: #a29bfe; color: #121026; font-weight: 800; padding: 12px; border-radius: 12px; text-align: center; cursor: pointer; border: none; font-size: 14px; }
 
 /* ANIMACIONES DE SHADERS Y GRADIENTES DESPLAZABLES */
-@keyframes dir-0 { 0% { background-position: 0% 100%; } 100% { background-position: 0% -100%; } }
-@keyframes dir-1 { 0% { background-position: 0% 100%; } 100% { background-position: -100% 0%; } }
-@keyframes dir-2 { 0% { background-position: 0% 0%; } 100% { background-position: -200% 0%; } }
-@keyframes dir-3 { 0% { background-position: 0% 0%; } 100% { background-position: -100% -100%; } }
-@keyframes dir-4 { 0% { background-position: 0% 0%; } 100% { background-position: 0% -200%; } }
-@keyframes dir-5 { 0% { background-position: 100% 0%; } 100% { background-position: 0% -100%; } }
-@keyframes dir-6 { 0% { background-position: 0% 0%; } 100% { background-position: 200% 0%; } }
-@keyframes dir-7 { 0% { background-position: 100% 100%; } 100% { background-position: 0% 0%; } }
 
 @keyframes shake{0%,100%{transform:translate(0)}25%{transform:translate(-1px,1px)}50%{transform:translate(1px,-1px)}75%{transform:translate(-1px,-1px)}}
 @keyframes wavy{0%,100%{transform:translateY(0)}50%{transform:translateY(-4px)}}
@@ -669,6 +661,58 @@ const directionAngles = {
   "7.0": "315deg"
 };
 
+// El shader dinámico calcula el eje X invertido: se envía el número espejado
+function shaderDir(d){return [0,7,6,5,4,3,2,1][Math.round(Number(d))]}
+
+let gradFrame = 0;
+function drawGradient(parent, text, cols, dir, speed){
+ const cv = document.createElement("canvas");
+ cv.style.maxWidth = "100%";
+ parent.appendChild(cv);
+ const ctx = cv.getContext("2d");
+ if (!ctx) return;
+ const S = 4, size = 8 * S, font = size + "px " + (getComputedStyle(parent).fontFamily || "monospace");
+ ctx.font = font;
+ const widths = [...text].map(ch => ctx.measureText(ch).width);
+ const W = Math.max(1, Math.ceil(widths.reduce((a,b)=>a+b, 0))), H = Math.ceil(size * 1.4);
+ cv.width = W; cv.height = H;
+ ctx.font = font; ctx.textBaseline = "top"; ctx.fillStyle = "#fff";
+ // caja de cada letra, para el gradiente fijo (va letra por letra)
+ const box = new Array(W); let x = 0, k = 0;
+ [...text].forEach((ch,i)=>{
+   ctx.fillText(ch, x, S);
+   const end = x + widths[i];
+   for (; k < W && k < end; k++) box[k] = [x, widths[i]];
+   x = end;
+ });
+ const mask = ctx.getImageData(0,0,W,H).data, img = ctx.createImageData(W,H);
+ const mix = (a,b,t)=>a.map((v,i)=>v+(b[i]-v)*t);
+ const frame = now => {
+   for (let py=0; py<H; py++) for (let px=0; px<W; px++) {
+     const o = (py*W+px)*4;
+     if (!mask[o+3]) continue;
+     let t;
+     if (speed) {
+       const X = px/S, Y = py/S;
+       const sp = [Y, X+Y, X, X-Y, -Y, -X-Y, -X, -X+Y][dir];
+       const v = (now/1000) * speed / 1200 + sp * 0.01;   // GameTime: 1 = 1200 s
+       t = 1 - Math.abs((v - Math.floor(v)) * 2 - 1);
+     } else {
+       const b = box[px] || [0,W];
+       const xt = clamp((px-b[0])/b[1],0,1), yt = clamp((py-S)/size,0,1);
+       t = [1-yt, (xt+1-yt)/2, xt, (xt+yt)/2, yt, (1-xt+yt)/2, 1-xt, (2-xt-yt)/2][dir];
+     }
+     const c = cols.length === 3
+       ? (t < 0.5 ? mix(cols[0],cols[1],t*2) : mix(cols[1],cols[2],t*2-1))
+       : mix(cols[0],cols[1],t);
+     img.data[o]=c[0]; img.data[o+1]=c[1]; img.data[o+2]=c[2]; img.data[o+3]=mask[o+3];
+   }
+   ctx.putImageData(img,0,0);
+   if (speed) gradFrame = requestAnimationFrame(frame);
+ };
+ frame(performance.now());
+}
+
 function update(){
  const effect = currentEffect;
  const visual = $("visualHexText").textContent;
@@ -694,30 +738,12 @@ function update(){
  const c2Hex = $("grad2HexText").textContent;
  const dirVal = currentDirection;
 
- if (effect === "dynamic_gradient") {
-   const container = document.createElement("span");
-   container.className = "dynamic-grad-text";
-   container.textContent = text;
-   
-   const dirIndex = Math.round(parseFloat(dirVal));
-   const animName = `dir-${dirIndex}`;
-   const angle = directionAngles[dirVal] || "90deg";
-   const durSeconds = Math.max(0.5, 3000 / speed);
-
-   container.style.backgroundImage = `linear-gradient(${angle}, ${$("useThird").checked ? [c1Hex,c2Hex,$("grad3HexText").textContent,c2Hex,c1Hex].join(", ") : [c1Hex,c2Hex,c1Hex].join(", ")})`;
-   container.style.animation = `${animName} ${durSeconds}s linear infinite`;
-
-   preview.appendChild(container);
- } else if (effect === "gradient") {
-   const container = document.createElement("span");
-   container.className = "dynamic-grad-text";
-   container.textContent = text;
-   
-   const angle = directionAngles[dirVal] || "90deg";
-   container.style.backgroundImage = `linear-gradient(${angle}, ${c1Hex}, ${c2Hex})`;
-   container.style.animation = "none";
-
-   preview.appendChild(container);
+ cancelAnimationFrame(gradFrame);
+ if (effect === "dynamic_gradient" || effect === "gradient") {
+   const dyn = effect === "dynamic_gradient";
+   const cols = [c1Hex, c2Hex];
+   if (dyn && $("useThird").checked) cols.push($("grad3HexText").textContent);
+   drawGradient(preview, text, cols.map(rgbFromHex), dyn ? shaderDir(dirVal) : Number(dirVal), dyn ? speed : 0);
  } else {
    const dur = Math.max(0.5, 3/p);
    text.split("").forEach((char, i) => {
@@ -775,7 +801,7 @@ function update(){
  else if(effect==="dynamic_gradient") {
    const fn = $("useThird").checked ? "apply_dynamic_gradient3" : "apply_dynamic_gradient";
    const cols = ($("useThird").checked ? [1,2,3] : [1,2]).map(n=>`rgb(${gradRgb(n)})`).join(", ");
-   body=`    ${fn}(${cols}, ${dirVal}, ${speed.toFixed(1)});`;
+   body=`    ${fn}(${cols}, ${shaderDir(dirVal).toFixed(1)}, ${speed.toFixed(1)});`;
  }
 
  const label = $("selectedEffectLabel").textContent;
