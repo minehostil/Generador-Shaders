@@ -245,7 +245,7 @@ small{color:var(--muted)}
 
 <div class="field" id="gradientFields" style="display:none">
 <label>Colores del gradiente</label>
-<div style="display:flex; gap:10px;">
+<div style="display:flex; flex-wrap:wrap; gap:10px;">
   <div class="color-picker-trigger" id="grad1Trigger">
     <div class="color-preview-box" id="grad1Preview" style="background: #FF0000;"></div>
     <span class="color-hex-text" id="grad1HexText">#FF0000</span>
@@ -254,7 +254,12 @@ small{color:var(--muted)}
     <div class="color-preview-box" id="grad2Preview" style="background: #0000FF;"></div>
     <span class="color-hex-text" id="grad2HexText">#0000FF</span>
   </div>
+  <div class="color-picker-trigger" id="grad3Trigger">
+    <div class="color-preview-box" id="grad3Preview" style="background: #00FF00;"></div>
+    <span class="color-hex-text" id="grad3HexText">#00FF00</span>
+  </div>
 </div>
+<label class="check" id="thirdCheck"><input id="useThird" type="checkbox"> Usar tercer color (Color 3)</label>
 </div>
 
 <!-- TRIGGER DE DIRECCIÓN CON MODO POPUP SMOOTH -->
@@ -500,7 +505,7 @@ function rgbFromHex(hex){
  return [parseInt(hex.slice(0,2),16),parseInt(hex.slice(2,4),16),parseInt(hex.slice(4,6),16)];
 }
 
-function hexFromRgb(r,g,b){return "#"+[r,g,b].map(x=>clamp(Number(x)||0,0,255).toString(16).padStart(2,"0")).join("").toUpperCase()}
+function hexFromRgb(r,g,b){return "#"+[r,g,b].map(x=>Math.round(clamp(Number(x)||0,0,255)).toString(16).padStart(2,"0")).join("").toUpperCase()}
 
 function hsvToRgb(h, s, v) {
   let r, g, b;
@@ -621,9 +626,9 @@ $("modalHexInput").addEventListener("input", e => {
 });
 
 $("modalSaveBtn").onclick = () => {
-  const hex = $("modalHexInput").value;
-  const rgb = rgbFromHex(hex);
+  const rgb = rgbFromHex($("modalHexInput").value);
   if (!rgb) return;
+  const hex = hexFromRgb(...rgb);
 
   if (activeColorTarget === 'main') {
     $("mainColorPreview").style.background = hex;
@@ -635,6 +640,9 @@ $("modalSaveBtn").onclick = () => {
   } else if (activeColorTarget === 'grad1') {
     $("grad1Preview").style.background = hex;
     $("grad1HexText").textContent = hex;
+  } else if (activeColorTarget === 'grad3') {
+    $("grad3Preview").style.background = hex;
+    $("grad3HexText").textContent = hex;
   } else if (activeColorTarget === 'grad2') {
     $("grad2Preview").style.background = hex;
     $("grad2HexText").textContent = hex;
@@ -645,6 +653,7 @@ $("modalSaveBtn").onclick = () => {
 };
 
 $("mainColorTrigger").onclick = () => openModal('main', $("mainHexText").textContent);
+$("grad3Trigger").onclick = () => openModal('grad3', $("grad3HexText").textContent);
 $("visualColorTrigger").onclick = () => openModal('visual', $("visualHexText").textContent);
 $("grad1Trigger").onclick = () => openModal('grad1', $("grad1HexText").textContent);
 $("grad2Trigger").onclick = () => openModal('grad2', $("grad2HexText").textContent);
@@ -672,6 +681,10 @@ function update(){
  const isGrad = effect === "gradient" || effect === "dynamic_gradient";
  $("gradientFields").style.display = isGrad ? "block" : "none";
  $("directionField").style.display = isGrad ? "block" : "none";
+ const isDyn = effect === "dynamic_gradient";
+ $("thirdCheck").style.display = isDyn ? "" : "none";
+ $("grad3Trigger").style.display = isDyn && $("useThird").checked ? "" : "none";
+ $("random").style.display = isGrad ? "" : "none";
 
  const text = $("sampleText").value || "Hola MineHostil";
  const preview = $("preview");
@@ -691,7 +704,7 @@ function update(){
    const angle = directionAngles[dirVal] || "90deg";
    const durSeconds = Math.max(0.5, 3000 / speed);
 
-   container.style.backgroundImage = `linear-gradient(${angle}, ${c1Hex}, ${c2Hex}, ${c1Hex})`;
+   container.style.backgroundImage = `linear-gradient(${angle}, ${$("useThird").checked ? [c1Hex,c2Hex,$("grad3HexText").textContent,c2Hex,c1Hex].join(", ") : [c1Hex,c2Hex,c1Hex].join(", ")})`;
    container.style.animation = `${animName} ${durSeconds}s linear infinite`;
 
    preview.appendChild(container);
@@ -736,7 +749,7 @@ function update(){
    });
  }
 
- const rgb = [$("r").value, $("g").value, $("b").value];
+ const rgb = rgbFromHex(hexFromRgb($("r").value, $("g").value, $("b").value));
  const id = `${rgb[0]}, ${rgb[1]}, ${rgb[2]}`;
  let body = "";
  const shadow = $("shadow").checked;
@@ -760,7 +773,9 @@ function update(){
  else if(effect==="offset") body=`    apply_offset(0.0, 40.0);\n    apply_color(rgb(${visualRgb()}));`;
  else if(effect==="gradient") body=`    apply_gradient(rgb(${gradRgb(1)}), rgb(${gradRgb(2)}), ${dirVal});`;
  else if(effect==="dynamic_gradient") {
-   body=`    apply_gradient(rgb(${gradRgb(1)}), rgb(${gradRgb(2)}), ${dirVal});\n    apply_wavy(${p.toFixed(1)});`;
+   const fn = $("useThird").checked ? "apply_dynamic_gradient3" : "apply_dynamic_gradient";
+   const cols = ($("useThird").checked ? [1,2,3] : [1,2]).map(n=>`rgb(${gradRgb(n)})`).join(", ");
+   body=`    ${fn}(${cols}, ${dirVal}, ${speed.toFixed(1)});`;
  }
 
  const label = $("selectedEffectLabel").textContent;
@@ -770,6 +785,7 @@ function update(){
 function visualRgb(){return rgbFromHex($("visualHexText").textContent).join(", ")}
 function gradRgb(n){return rgbFromHex($("grad"+n+"HexText").textContent).join(", ")}
 
+["r","g","b"].forEach(id=>$(id).addEventListener("change",()=>{$(id).value=Math.round(clamp(Number($(id).value)||0,0,255));update()}));
 ["r","g","b"].forEach((id,i)=>$(id).addEventListener("input",()=>{
   const h=hexFromRgb($("r").value,$("g").value,$("b").value);
   $("mainHexText").textContent=h;
@@ -777,18 +793,34 @@ function gradRgb(n){return rgbFromHex($("grad"+n+"HexText").textContent).join(",
   update();
 }));
 
-["param","duration","shadow","sampleText"].forEach(id=>$(id).addEventListener("input",update));
+["param","duration","shadow","sampleText","useThird"].forEach(id=>$(id).addEventListener("input",update));
 
 $("random").onclick=()=>{
-  const h=hexFromRgb(Math.random()*256,Math.random()*256,Math.random()*256);
-  $("mainHexText").textContent=h;
-  $("mainColorPreview").style.background=h;
-  const rgb=rgbFromHex(h);
-  ["r","g","b"].forEach((x,i)=>$(x).value=rgb[i]);
+  [1,2,3].forEach(n=>{
+    const h=hexFromRgb(Math.floor(Math.random()*256),Math.floor(Math.random()*256),Math.floor(Math.random()*256));
+    $("grad"+n+"HexText").textContent=h;
+    $("grad"+n+"Preview").style.background=h;
+  });
   update();
 };
 
-function copy(){navigator.clipboard.writeText($("output").textContent);$("copy").textContent="¡Copiado!";$("copy2").textContent="¡Copiado!";setTimeout(()=>{$("copy").textContent="Copiar código";$("copy2").textContent="Copiar configuración"},1200)}
+function fallbackCopy(text){
+  const t=document.createElement("textarea");
+  t.value=text; t.setAttribute("readonly",""); t.style.position="fixed"; t.style.opacity="0";
+  document.body.appendChild(t); t.select(); t.setSelectionRange(0,text.length);
+  let ok=false;
+  try{ok=document.execCommand("copy")}catch(e){}
+  t.remove();
+  return ok;
+}
+async function copy(){
+  const text=$("output").textContent;
+  let ok=false;
+  try{await navigator.clipboard.writeText(text);ok=true}catch(e){ok=fallbackCopy(text)}
+  const msg=ok?"¡Copiado!":"No se pudo copiar";
+  $("copy").textContent=msg;$("copy2").textContent=msg;
+  setTimeout(()=>{$("copy").textContent="Copiar código";$("copy2").textContent="Copiar configuración"},1500);
+}
 $("copy").onclick=copy;$("copy2").onclick=copy;
 $("reset").onclick=()=>{location.reload()};
 
