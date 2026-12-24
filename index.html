@@ -367,6 +367,11 @@ small{color:var(--muted)}
           <div class="effect-item" data-value="marble2" data-label="Metal líquido">Metal líquido</div>
           <div class="effect-item" data-value="marble3" data-label="Azul con grano">Azul con grano</div>
           <div class="effect-item" data-value="marble4" data-label="Ondas cálidas">Ondas cálidas</div>
+          <div class="effect-item" data-value="marble5" data-label="Cubos">Cubos</div>
+          <div class="effect-item" data-value="marble6" data-label="Píxeles">Píxeles</div>
+          <div class="effect-item" data-value="marble7" data-label="Reflejo en agua">Reflejo en agua</div>
+          <div class="effect-item" data-value="marble8" data-label="Glitch">Glitch</div>
+          <div class="effect-item" data-value="marble9" data-label="Ondas glitch">Ondas glitch</div>
         </div>
       </div>
       <div>
@@ -452,8 +457,73 @@ float marbleNoise(vec2 p) {
 }
 float marbleFbm(vec2 p) { return 0.6 * marbleNoise(p) + 0.3 * marbleNoise(p * 2.0) + 0.1 * marbleNoise(p * 4.0); }
 
+// Paleta cíclica de 5 colores (k en unidades de color)
+vec3 marblePal(float k, vec3 c1, vec3 c2, vec3 c3, vec3 c4, vec3 c5) {
+    k = mod(k, 5.0);
+    int i = int(k);
+    float f = fract(k);
+    if (i == 0) return mix(c1, c2, f);
+    if (i == 1) return mix(c2, c3, f);
+    if (i == 2) return mix(c3, c4, f);
+    if (i == 3) return mix(c4, c5, f);
+    return mix(c5, c1, f);
+}
+
+// 5=cubos 6=píxeles 7=reflejo en agua 8=glitch 9=ondas glitch
+vec3 marbleExtra(vec2 frag, float time, float style, float zoom,
+                 vec3 c1, vec3 c2, vec3 c3, vec3 c4, vec3 c5) {
+    vec2 p = frag / (40.0 * max(zoom, 0.1));
+    if (style < 5.5) {
+        vec2 g = p * 6.0;
+        float col = floor(g.x);
+        g.y += time * (marbleHash(vec2(col, 3.0)) - 0.5) * 1.5;
+        vec2 cell = floor(g);
+        // bloques grandes desplazados encima de los pequeños
+        vec2 g2 = p * 3.3 + vec2(0.37, time * 0.15);
+        if (marbleHash(floor(g2) + 9.0) > 0.55) { cell = floor(g2) + 40.0; g = g2; }
+        float n = floor(marbleHash(cell) * 5.0);
+        vec3 base = marblePal(n, c1, c2, c3, c4, c5);
+        vec2 f = fract(g);
+        float shade = 0.75 + 0.4 * marbleHash(cell + 7.0) + 0.25 * (f.y - 0.5);
+        if (f.x < 0.12 || f.y < 0.12) shade *= 0.6;
+        return base * shade;
+    }
+    if (style < 6.5) {
+        float n = marbleFbm(p * 0.9 + vec2(time * 0.12, 0.0));
+        vec3 bg = n < 0.5 ? mix(c1, c2, clamp((n - 0.25) * 4.0, 0.0, 1.0))
+                          : mix(c2, c3, clamp((n - 0.5) * 4.0, 0.0, 1.0));
+        vec2 cell = floor(p * 4.5);
+        if (marbleHash(cell + floor(time * 0.8 + marbleHash(cell) * 4.0)) > 0.72)
+            bg = mix(c4, c5, marbleNoise(p * 1.5));
+        vec2 dot_ = floor(p * 16.0 - vec2(time * 3.0, 0.0));
+        if (marbleHash(dot_) > 0.97) bg = mix(bg, vec3(1.0), 0.75);
+        return bg;
+    }
+    if (style < 7.5) {
+        float wob = marbleNoise(p * 2.0 + vec2(0.0, time * 0.4));
+        float v = p.y * 6.0 + 0.9 * sin(p.x * 7.0 + wob * 5.0 + time * 2.0) + wob * 2.0;
+        return marblePal(v, c1, c2, c3, c4, c5);
+    }
+    if (style < 8.5) {
+        float step_ = floor(time * 6.0);
+        float row = floor(p.y * 11.0);
+        float w = 2.0 + floor(marbleHash(vec2(row, step_)) * 14.0);
+        float x = floor((p.x + marbleHash(vec2(row, 1.0)) * 5.0 + time * 0.3) * w);
+        float n = floor(marbleHash(vec2(x, row + floor(step_ * 0.3))) * 5.0);
+        vec3 col = marblePal(n, c1, c2, c3, c4, c5);
+        if (marbleHash(vec2(row, step_ + 5.0)) > 0.85)
+            col = mix(c2, c3, step(0.5, fract(p.y * 40.0)));
+        return col;
+    }
+    float row = floor(p.y * 30.0);
+    float tri = abs(fract(p.y * 2.2 - time * 0.5) * 2.0 - 1.0);
+    float x = p.x + 0.35 * tri + (marbleHash(vec2(row, floor(time * 8.0))) - 0.5) * 0.15;
+    return marblePal(x * 1.6 - time * 0.3, c1, c2, c3, c4, c5);
+}
+
 vec3 marbleColor(vec2 frag, float time, float style, float zoom,
                  vec3 c1, vec3 c2, vec3 c3, vec3 c4, vec3 c5) {
+    if (style > 4.5) return marbleExtra(frag, time, style, zoom, c1, c2, c3, c4, c5);
     // x=bandas y=deformación z=grano w=dureza del borde
     vec4 s = style < 1.5 ? vec4(1.3, 2.5, 0.0, 0.3)
            : style < 2.5 ? vec4(3.0, 3.0, 0.05, 0.9)
@@ -777,7 +847,12 @@ function drawGradient(parent, text, cols, dir, speed){
 const MARBLE={marble1:["#0a0a50","#3a10a8","#8a10a8","#e81030","#e8e040"],
  marble2:["#1d2428","#1d2428","#9a70e0","#d860d0","#6878c0"],
  marble3:["#26282e","#2a8a98","#30b8c8","#2b3fa8","#2a5ab0"],
- marble4:["#3030b0","#8a5a80","#c0a030","#18182a","#982838"]};
+ marble4:["#3030b0","#8a5a80","#c0a030","#18182a","#982838"],
+ marble5:["#109a8a","#30e0d0","#d8182c","#123038","#f07838"],
+ marble6:["#1890a8","#2838a0","#e02878","#30d080","#f09050"],
+ marble7:["#061c2c","#1a6070","#e8f4f0","#0a3048","#e0b830"],
+ marble8:["#08000c","#3810c0","#9018c8","#e01878","#b8c8ff"],
+ marble9:["#30f0ff","#0070d8","#060c38","#780838","#980000"]};
 const marbleTriggers=[0,1,2,3,4].map(i=>{const d=document.createElement("div");d.className="color-picker-trigger";
  d.innerHTML='<div class="color-preview-box"></div><span class="color-hex-text"></span>';
  d.onclick=()=>openModal("marble"+i,MARBLE[currentEffect][i].toUpperCase());$("marbleColors").appendChild(d);return d});
